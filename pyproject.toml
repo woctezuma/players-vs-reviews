@@ -1,0 +1,23 @@
+[build-system]
+requires = ["setuptools>=61.0"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "players-vs-reviews"
+version = "0.1.0"
+description = "Compute a ranking of Steam games with unusual ratio players vs. reviews"
+readme = "README.md"
+license = {text = "MIT"}
+requires-python = ">=3.11"
+dependencies = [
+    "steamspypi==1.1.1",
+]
+
+[project.optional-dependencies]
+test = [
+    "pytest",
+    "pytest-cov",
+]
+
+[tool.setuptools]
+py-modules = ["compute_ratio_players_vs_reviews"]
