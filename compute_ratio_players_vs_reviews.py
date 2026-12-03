@@ -1,9 +1,10 @@
 from pathlib import Path
+from typing import IO, Optional
 
 import steamspypi
 
 
-def get_mid_of_interval(interval_as_str):
+def get_mid_of_interval(interval_as_str: str) -> float:
     # Code copied from get_mid_of_interval() in create_dict_using_json.py in hidden-gems repository.
     interval_as_str_formatted = [
         s.replace(',', '') for s in interval_as_str.split('..')
@@ -15,7 +16,9 @@ def get_mid_of_interval(interval_as_str):
     return mid_value
 
 
-def compute_ratio_players_vs_reviews(game, ratio_exponent=1, player_str='owners'):
+def compute_ratio_players_vs_reviews(
+    game: dict, ratio_exponent: float = 1, player_str: str = 'owners'
+) -> float:
     # Code copied from createLocalDictionary() in create_dict_using_json.py in hidden-gems repository.
 
     # Read data
@@ -59,7 +62,8 @@ def compute_ratio_players_vs_reviews(game, ratio_exponent=1, player_str='owners'
     # - fewer players than reviews (a sign that data is spurious),
     # - zero review. Game is weird: either a development toolkit, or it was removed from the store, etc.
     if (
-        (num_players_variance is not None and (num_players <= num_players_variance))
+        (num_players is None)
+        or (num_players_variance is not None and (num_players <= num_players_variance))
         or (num_players < num_reviews)
         or (num_reviews == 0)
     ):
@@ -76,10 +80,10 @@ def compute_ratio_players_vs_reviews(game, ratio_exponent=1, player_str='owners'
 
 
 def rank_games_based_on_ratio_players_vs_reviews(
-    steamspy_data,
-    ratio_exponent=1,
-    player_str='owners',
-):
+    steamspy_data: dict,
+    ratio_exponent: float = 1,
+    player_str: str = 'owners',
+) -> list[tuple[str, str]]:
     # Code copied from rankGames() in compute_stats.py in hidden-gems repository.
 
     # Sort data based on ratio
@@ -103,11 +107,11 @@ def rank_games_based_on_ratio_players_vs_reviews(
 
 
 def print_ranking_to_file_stream(
-    ranking,
-    outfile=None,
-    num_top_games_to_print=None,
-    width=40,
-):
+    ranking: list[tuple[str, str]],
+    outfile: Optional[IO[str]] = None,
+    num_top_games_to_print: Optional[int] = None,
+    width: int = 40,
+) -> None:
     # Code copied from saveRankingToFile() in compute_stats.py in hidden-gems repository.
 
     from math import ceil, log10
@@ -150,7 +154,11 @@ def print_ranking_to_file_stream(
     return
 
 
-def print_ranking_to_file(ranking, output_filename=None, num_top_games_to_print=None):
+def print_ranking_to_file(
+    ranking: list[tuple[str, str]],
+    output_filename: Optional[str] = None,
+    num_top_games_to_print: Optional[int] = None,
+) -> None:
     # Save the ranking to the output text file (if provided) in a format recognized by Github Gist.
     # Otherwise print the ranking to the screen
 
@@ -163,7 +171,9 @@ def print_ranking_to_file(ranking, output_filename=None, num_top_games_to_print=
     return
 
 
-def check_meta_data(data, ranking, num_top_games_to_print=10):
+def check_meta_data(
+    data: dict, ranking: list[tuple[str, str]], num_top_games_to_print: int = 10
+) -> None:
     print()
 
     for iter_no, game_info in enumerate(ranking):
@@ -176,7 +186,7 @@ def check_meta_data(data, ranking, num_top_games_to_print=10):
     return
 
 
-def main():
+def main() -> bool:
     # Ranking parameter
     ratio_exponent = -1
     player_str = 'owners'  # Either 'players_forever' or 'owners'
