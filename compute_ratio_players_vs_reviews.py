@@ -1,3 +1,4 @@
+import argparse
 from pathlib import Path
 from typing import IO, Optional
 
@@ -114,14 +115,14 @@ def print_ranking_to_file_stream(
 ) -> None:
     # Code copied from saveRankingToFile() in compute_stats.py in hidden-gems repository.
 
-    from math import ceil, log10
-
     base_steam_store_url = "https://store.steampowered.com/app/"
 
     num_games = len(ranking)
     if num_top_games_to_print is not None:
         num_games = min(num_games, num_top_games_to_print)
-    rank_width = ceil(log10(num_games))
+    if num_games <= 0:
+        return
+    rank_width = len(str(num_games))
     rank_format_str = '{:0' + str(rank_width) + '}'
 
     for iter_no, game_info in enumerate(ranking):
@@ -186,31 +187,51 @@ def check_meta_data(
     return
 
 
-def main() -> bool:
-    # Ranking parameter
-    ratio_exponent = -1
-    player_str = 'owners'  # Either 'players_forever' or 'owners'
-    # NB: After SteamSpy's update, only 'owners' is provided. Choosing 'players_forever' will lead to an error.
+def main(argv: Optional[list[str]] = None) -> bool:
+    parser = argparse.ArgumentParser(
+        description='Rank Steam games by their players-to-reviews ratio.'
+    )
+    parser.add_argument(
+        '--ratio-exponent',
+        type=float,
+        default=-1,
+        help='exponent applied to the players/reviews ratio (default: -1)',
+    )
+    parser.add_argument(
+        '--player-str',
+        choices=('owners', 'players_forever'),
+        default='owners',
+        help='SteamSpy key for player count (default: owners)',
+    )
+    parser.add_argument(
+        '--num-top-games-to-print',
+        type=int,
+        default=25,
+        help='number of games to display (default: 25)',
+    )
+    parser.add_argument(
+        '--output-filename',
+        help='write the ranking to this file instead of stdout',
+    )
+    args = parser.parse_args(argv)
 
-    # A ranking will be stored in the following text file
-    output_filename = None  # "ranking.md"
-
-    # Display parameter
-    num_top_games_to_print = 25
     verbose = True
-
     data = steamspypi.load()
 
     ranking = rank_games_based_on_ratio_players_vs_reviews(
         data,
-        ratio_exponent,
-        player_str,
+        args.ratio_exponent,
+        args.player_str,
     )
 
-    print_ranking_to_file(ranking, output_filename, num_top_games_to_print)
+    print_ranking_to_file(
+        ranking,
+        args.output_filename,
+        args.num_top_games_to_print,
+    )
 
     if verbose:
-        check_meta_data(data, ranking, num_top_games_to_print)
+        check_meta_data(data, ranking, args.num_top_games_to_print)
 
     return True
 
