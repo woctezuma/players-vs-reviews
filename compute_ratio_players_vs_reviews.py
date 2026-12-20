@@ -1,8 +1,13 @@
 import argparse
+import csv
+import json
+import sys
 from pathlib import Path
 from typing import IO, Optional
 
 import steamspypi
+
+BASE_STEAM_STORE_URL = "https://store.steampowered.com/app/"
 
 
 def get_mid_of_interval(interval_as_str: str) -> float:
@@ -107,15 +112,63 @@ def rank_games_based_on_ratio_players_vs_reviews(
     return ranking
 
 
+def get_ranking_records(
+    ranking: list[tuple[str, str]],
+    num_top_games_to_print: Optional[int] = None,
+) -> list[dict[str, object]]:
+    if num_top_games_to_print is not None:
+        ranking = ranking[:max(num_top_games_to_print, 0)]
+
+    return [
+        {
+            'rank': current_rank,
+            'appid': appid,
+            'name': game_name,
+            'url': BASE_STEAM_STORE_URL + appid,
+        }
+        for current_rank, (appid, game_name) in enumerate(ranking, start=1)
+    ]
+
+
+def print_ranking_csv_to_file_stream(
+    ranking: list[tuple[str, str]],
+    outfile: Optional[IO[str]] = None,
+    num_top_games_to_print: Optional[int] = None,
+) -> None:
+    output = outfile if outfile is not None else sys.stdout
+    writer = csv.DictWriter(output, fieldnames=['rank', 'appid', 'name', 'url'])
+    writer.writeheader()
+    writer.writerows(get_ranking_records(ranking, num_top_games_to_print))
+
+
+def print_ranking_json_to_file_stream(
+    ranking: list[tuple[str, str]],
+    outfile: Optional[IO[str]] = None,
+    num_top_games_to_print: Optional[int] = None,
+) -> None:
+    output = outfile if outfile is not None else sys.stdout
+    records = get_ranking_records(ranking, num_top_games_to_print)
+    json.dump(records, output, ensure_ascii=False, indent=2)
+    output.write('\n')
+
+
 def print_ranking_to_file_stream(
     ranking: list[tuple[str, str]],
     outfile: Optional[IO[str]] = None,
     num_top_games_to_print: Optional[int] = None,
     width: int = 40,
+    output_format: str = 'markdown',
 ) -> None:
     # Code copied from saveRankingToFile() in compute_stats.py in hidden-gems repository.
 
-    base_steam_store_url = "https://store.steampowered.com/app/"
+    if output_format == 'csv':
+        print_ranking_csv_to_file_stream(ranking, outfile, num_top_games_to_print)
+        return
+    if output_format == 'json':
+        print_ranking_json_to_file_stream(ranking, outfile, num_top_games_to_print)
+        return
+    if output_format != 'markdown':
+        raise ValueError(f'Unsupported output format: {output_format}')
 
     num_games = len(ranking)
     if num_top_games_to_print is not None:
@@ -129,7 +182,7 @@ def print_ranking_to_file_stream(
         current_rank = iter_no + 1
         (appid, game_name) = game_info
 
-        store_url = base_steam_store_url + appid
+        store_url = BASE_STEAM_STORE_URL + appid
         store_url_fixed_width = f'{store_url: <{width}}'
 
         sentence = (
@@ -159,15 +212,23 @@ def print_ranking_to_file(
     ranking: list[tuple[str, str]],
     output_filename: Optional[str] = None,
     num_top_games_to_print: Optional[int] = None,
+    output_format: str = 'markdown',
 ) -> None:
-    # Save the ranking to the output text file (if provided) in a format recognized by Github Gist.
-    # Otherwise print the ranking to the screen
-
     if output_filename is None:
-        print_ranking_to_file_stream(ranking, None, num_top_games_to_print)
+        print_ranking_to_file_stream(
+            ranking,
+            None,
+            num_top_games_to_print,
+            output_format=output_format,
+        )
     else:
-        with Path(output_filename).open('w', encoding="utf8") as outfile:
-            print_ranking_to_file_stream(ranking, outfile, num_top_games_to_print)
+        with Path(output_filename).open('w', encoding='utf8', newline='') as outfile:
+            print_ranking_to_file_stream(
+                ranking,
+                outfile,
+                num_top_games_to_print,
+                output_format=output_format,
+            )
 
     return
 
@@ -187,7 +248,25 @@ def check_meta_data(
     return
 
 
-def main(argv: Optional[list[str]] = None) -> bool:
+def positive_int(value: str) -> int:
+    parsed_value = int(value)
+    if parsed_value <= 0:
+        raise argparse.ArgumentTypeError('must be a positive integer')
+    return parsed_value
+
+
+def load_steamspy_data(cache_filename: Optional[str] = None) -> dict:
+    if cache_filename is None:
+        data = steamspypi.load()
+    else:
+        data = steamspypi.load(file_name=cache_filename)
+
+    if not isinstance(data, dict) or not data:
+        raise ValueError('SteamSpy returned no usable data')
+    return data
+
+
+def main(argv: Optional[list[str]] = None) -> int:
     parser = argparse.ArgumentParser(
         description='Rank Steam games by their players-to-reviews ratio.'
     )
@@ -205,7 +284,7 @@ def main(argv: Optional[list[str]] = None) -> bool:
     )
     parser.add_argument(
         '--num-top-games-to-print',
-        type=int,
+        type=positive_int,
         default=25,
         help='number of games to display (default: 25)',
     )
@@ -213,10 +292,27 @@ def main(argv: Optional[list[str]] = None) -> bool:
         '--output-filename',
         help='write the ranking to this file instead of stdout',
     )
+    parser.add_argument(
+        '--output-format',
+        choices=('markdown', 'csv', 'json'),
+        default='markdown',
+        help='ranking output format (default: markdown)',
+    )
+    parser.add_argument(
+        '--cache-filename',
+        help="read/write SteamSpy data at this cache file (default: SteamSpy's cache)",
+    )
+    parser.add_argument(
+        '--quiet',
+        action='store_true',
+        help='do not print SteamSpy metadata after a Markdown ranking',
+    )
     args = parser.parse_args(argv)
 
-    verbose = True
-    data = steamspypi.load()
+    try:
+        data = load_steamspy_data(args.cache_filename)
+    except Exception as exc:
+        parser.exit(1, f'error: failed to load SteamSpy data: {exc}\n')
 
     ranking = rank_games_based_on_ratio_players_vs_reviews(
         data,
@@ -228,13 +324,14 @@ def main(argv: Optional[list[str]] = None) -> bool:
         ranking,
         args.output_filename,
         args.num_top_games_to_print,
+        args.output_format,
     )
 
-    if verbose:
+    if not args.quiet and args.output_format == 'markdown':
         check_meta_data(data, ranking, args.num_top_games_to_print)
 
-    return True
+    return 0
 
 
 if __name__ == "__main__":
-    main()
+    raise SystemExit(main())

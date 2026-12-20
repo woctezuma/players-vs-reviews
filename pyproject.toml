@@ -13,6 +13,9 @@ dependencies = [
     "steamspypi==1.1.1",
 ]
 
+[project.scripts]
+players-vs-reviews = "compute_ratio_players_vs_reviews:main"
+
 [project.optional-dependencies]
 test = [
     "pytest",
