@@ -1,5 +1,9 @@
+import csv
 import io
+import json
+import tempfile
 import unittest
+from pathlib import Path
 from unittest.mock import patch
 
 import compute_ratio_players_vs_reviews as mod
@@ -146,6 +150,55 @@ class TestPrintRankingToFileStream(unittest.TestCase):
                 self.assertTrue(lines[0].startswith(expected_first_rank + '\t'))
                 self.assertTrue(lines[-1].startswith(f'{num_games}.\t'))
 
+    def test_csv_output(self):
+        ranking = [('1', 'Game A'), ('2', 'Game B')]
+        buf = io.StringIO()
+        mod.print_ranking_to_file_stream(
+            ranking,
+            outfile=buf,
+            num_top_games_to_print=1,
+            output_format='csv',
+        )
+        rows = list(csv.DictReader(io.StringIO(buf.getvalue())))
+        self.assertEqual(rows, [{
+            'rank': '1',
+            'appid': '1',
+            'name': 'Game A',
+            'url': 'https://store.steampowered.com/app/1',
+        }])
+
+    def test_json_output(self):
+        ranking = [('1', 'Game A'), ('2', 'Game B')]
+        buf = io.StringIO()
+        mod.print_ranking_to_file_stream(
+            ranking,
+            outfile=buf,
+            num_top_games_to_print=1,
+            output_format='json',
+        )
+        self.assertEqual(json.loads(buf.getvalue()), [{
+            'rank': 1,
+            'appid': '1',
+            'name': 'Game A',
+            'url': 'https://store.steampowered.com/app/1',
+        }])
+
+    def test_json_output_file(self):
+        ranking = [('1', 'Game A')]
+        with tempfile.TemporaryDirectory() as temp_dir:
+            output_filename = Path(temp_dir) / 'ranking.json'
+            mod.print_ranking_to_file(
+                ranking,
+                str(output_filename),
+                output_format='json',
+            )
+            records = json.loads(output_filename.read_text(encoding='utf8'))
+        self.assertEqual(records[0]['name'], 'Game A')
+
+    def test_invalid_output_format(self):
+        with self.assertRaises(ValueError):
+            mod.print_ranking_to_file_stream([], output_format='yaml')
+
 
 class TestMain(unittest.TestCase):
     @patch('steamspypi.load')
@@ -153,7 +206,8 @@ class TestMain(unittest.TestCase):
         mock_load.return_value = {
             '1': make_game(appid='1', name='Mock Game', owners=10000, positive=10, negative=5),
         }
-        self.assertTrue(mod.main([]))
+        self.assertEqual(mod.main([]), 0)
+        mock_load.assert_called_once_with()
 
     @patch('steamspypi.load')
     @patch('compute_ratio_players_vs_reviews.print_ranking_to_file')
@@ -165,15 +219,69 @@ class TestMain(unittest.TestCase):
         mock_load.return_value = data
         mock_rank.return_value = []
 
-        self.assertTrue(mod.main([
+        self.assertEqual(mod.main([
             '--ratio-exponent', '2.5',
             '--player-str', 'players_forever',
             '--num-top-games-to-print', '5',
-            '--output-filename', 'ranking.md',
-        ]))
+            '--output-filename', 'ranking.json',
+            '--output-format', 'json',
+            '--cache-filename', 'steamspy.json',
+            '--quiet',
+        ]), 0)
 
+        mock_load.assert_called_once_with(file_name='steamspy.json')
         mock_rank.assert_called_once_with(data, 2.5, 'players_forever')
-        mock_print.assert_called_once_with([], 'ranking.md', 5)
+        mock_print.assert_called_once_with([], 'ranking.json', 5, 'json')
+
+    @patch('steamspypi.load')
+    @patch('compute_ratio_players_vs_reviews.print_ranking_to_file')
+    @patch('compute_ratio_players_vs_reviews.check_meta_data')
+    def test_main_quiet(self, mock_check_meta_data, mock_print, mock_load):
+        mock_load.return_value = {
+            '1': make_game(appid='1', name='Mock Game'),
+        }
+        self.assertEqual(mod.main(['--quiet']), 0)
+        mock_check_meta_data.assert_not_called()
+
+    @patch('steamspypi.load')
+    @patch('compute_ratio_players_vs_reviews.print_ranking_to_file')
+    @patch('compute_ratio_players_vs_reviews.check_meta_data')
+    def test_main_suppresses_metadata_for_json(self, mock_check_meta_data, mock_print, mock_load):
+        mock_load.return_value = {
+            '1': make_game(appid='1', name='Mock Game'),
+        }
+        self.assertEqual(mod.main(['--output-format', 'json']), 0)
+        mock_check_meta_data.assert_not_called()
+
+    @patch('steamspypi.load')
+    def test_main_rejects_non_positive_limit(self, mock_load):
+        for value in ('0', '-2'):
+            with self.subTest(value=value):
+                stderr = io.StringIO()
+                with patch('sys.stderr', stderr), self.assertRaises(SystemExit) as raised:
+                    mod.main(['--num-top-games-to-print', value])
+                self.assertEqual(raised.exception.code, 2)
+                self.assertIn('positive integer', stderr.getvalue())
+        mock_load.assert_not_called()
+
+    @patch('steamspypi.load', side_effect=OSError('network unavailable'))
+    def test_main_reports_load_errors(self, mock_load):
+        stderr = io.StringIO()
+        with patch('sys.stderr', stderr), self.assertRaises(SystemExit) as raised:
+            mod.main([])
+        self.assertEqual(raised.exception.code, 1)
+        self.assertEqual(
+            stderr.getvalue(),
+            'error: failed to load SteamSpy data: network unavailable\n',
+        )
+
+    @patch('steamspypi.load', return_value={})
+    def test_main_rejects_empty_steamspy_data(self, mock_load):
+        stderr = io.StringIO()
+        with patch('sys.stderr', stderr), self.assertRaises(SystemExit) as raised:
+            mod.main([])
+        self.assertEqual(raised.exception.code, 1)
+        self.assertIn('no usable data', stderr.getvalue())
 
 
 if __name__ == '__main__':
