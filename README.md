@@ -29,18 +29,30 @@ pip install .
 python compute_ratio_players_vs_reviews.py
 ```
 
-This fetches SteamSpy data and prints the top 25 games ranked by the players-to-reviews ratio (using `ratio_exponent = -1`, i.e. games with many reviews relative to owners appear first).
+This fetches SteamSpy data and prints the top 25 games ranked by the players-to-reviews ratio (using `--ratio-exponent -1`, i.e. games with many reviews relative to owners appear first).
 
 ### Parameters
 
-The ranking can be tuned via `main()` in `compute_ratio_players_vs_reviews.py`:
+The ranking can be tuned via command-line options:
 
-| Parameter | Default | Description |
+| Option | Default | Description |
 |---|---|---|
-| `ratio_exponent` | `-1` | Exponent applied to the players/reviews ratio. `-1` ranks games with high review-to-player ratio first. |
-| `player_str` | `'owners'` | SteamSpy key for player count: `'owners'` or `'players_forever'`. |
-| `num_top_games_to_print` | `25` | Number of games to display. |
-| `output_filename` | `None` | If set, write the ranking to this file instead of stdout. |
+| `--ratio-exponent` | `-1` | Exponent applied to the players/reviews ratio. `-1` ranks games with high review-to-player ratio first. |
+| `--player-str` | `owners` | SteamSpy key for player count: `owners` or `players_forever`. |
+| `--num-top-games-to-print` | `25` | Number of games to display. |
+| `--output-filename` | `None` | If set, write the ranking to this file instead of stdout. |
+
+For example:
+
+```bash
+python compute_ratio_players_vs_reviews.py \
+  --ratio-exponent -1 \
+  --player-str owners \
+  --num-top-games-to-print 10 \
+  --output-filename ranking.md
+```
+
+Run `python compute_ratio_players_vs_reviews.py --help` to see all options.
 
 ## Testing
 

@@ -128,6 +128,24 @@ class TestPrintRankingToFileStream(unittest.TestCase):
         self.assertIn('Game B', output)
         self.assertNotIn('Game C', output)
 
+    def test_empty_ranking(self):
+        buf = io.StringIO()
+        mod.print_ranking_to_file_stream([], outfile=buf)
+        self.assertEqual(buf.getvalue(), '')
+
+    def test_rank_width_matches_number_of_games(self):
+        for num_games, expected_first_rank in ((1, '1.'), (10, '01.'), (100, '001.')):
+            with self.subTest(num_games=num_games):
+                ranking = [
+                    (str(appid), f'Game {appid}')
+                    for appid in range(1, num_games + 1)
+                ]
+                buf = io.StringIO()
+                mod.print_ranking_to_file_stream(ranking, outfile=buf)
+                lines = buf.getvalue().splitlines()
+                self.assertTrue(lines[0].startswith(expected_first_rank + '\t'))
+                self.assertTrue(lines[-1].startswith(f'{num_games}.\t'))
+
 
 class TestMain(unittest.TestCase):
     @patch('steamspypi.load')
@@ -135,7 +153,27 @@ class TestMain(unittest.TestCase):
         mock_load.return_value = {
             '1': make_game(appid='1', name='Mock Game', owners=10000, positive=10, negative=5),
         }
-        self.assertTrue(mod.main())
+        self.assertTrue(mod.main([]))
+
+    @patch('steamspypi.load')
+    @patch('compute_ratio_players_vs_reviews.print_ranking_to_file')
+    @patch('compute_ratio_players_vs_reviews.rank_games_based_on_ratio_players_vs_reviews')
+    def test_main_with_cli_arguments(self, mock_rank, mock_print, mock_load):
+        data = {
+            '1': make_game(appid='1', name='Mock Game', owners=10000, positive=10, negative=5),
+        }
+        mock_load.return_value = data
+        mock_rank.return_value = []
+
+        self.assertTrue(mod.main([
+            '--ratio-exponent', '2.5',
+            '--player-str', 'players_forever',
+            '--num-top-games-to-print', '5',
+            '--output-filename', 'ranking.md',
+        ]))
+
+        mock_rank.assert_called_once_with(data, 2.5, 'players_forever')
+        mock_print.assert_called_once_with([], 'ranking.md', 5)
 
 
 if __name__ == '__main__':
